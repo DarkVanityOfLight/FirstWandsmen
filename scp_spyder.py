@@ -116,11 +116,55 @@ def expand_addendums(soup, scp_designation):
     return soup
 
 
-if __name__ == "__main__":
-    cleaned = clean(fetch_article("8000"))
+def extract_file_name(designation, soup):
 
-    with open("out.html", "w+") as f:
+    def extract_class_text(div):
+        if div:
+            if text_soup := div.find("div", {"class": "class-text"}):
+                if (text := text_soup.text) and text.lower() != "none":
+                    return text
+
+    # Try to extract by default mehtods
+    containment_class = extract_class_text(soup.find("div", {"class": "contain-class"}))
+    secondary_class = extract_class_text(soup.find("div", {"class": "second-class"}))
+    disruption_class = extract_class_text(soup.find("div", {"class": "disrupt-class"}))
+    risk_class = extract_class_text(soup.find("div", {"class": "risk-class"}))
+
+    name = f"[SCP-{designation}]"
+    any = False
+
+    if containment_class:
+        any = True
+        name += f" | {containment_class}"
+
+    if secondary_class:
+        any = True
+        name += f" | {secondary_class}"
+
+    if disruption_class:
+        any = True
+        name += f" | {disruption_class}"
+
+    if risk_class:
+        any = True
+        name += f" | {risk_class}"
+
+    # If we couldn't find any classes try alternate modern methods
+    if not any:
+        name += [extract_class_text(div) for div in soup.find_all("div", {"class": "class-text"})[:4]].join(" | ")
+
+    return name
+
+
+if __name__ == "__main__":
+    SCP_TO_CRAWL = str(sys.argv[1])
+    cleaned = clean(fetch_article(SCP_TO_CRAWL))
+
+    cleaned = expand_addendums(cleaned, SCP_TO_CRAWL)
+    name = extract_file_name(SCP_TO_CRAWL, cleaned)
+
+    with open(f"Articles/html/{name}.html", "w+") as f:
         f.write(cleaned.prettify())
 
-    with open("out.md", "w+") as f:
+    with open(f"Articles/md/{name}.md", "w+") as f:
         f.write(html2text(str(cleaned)))
