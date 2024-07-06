@@ -1,6 +1,12 @@
 import requests
 from bs4 import BeautifulSoup
 from html2text import html2text
+import re
+import logging
+import sys
+
+logger = logging.getLogger(__name__)
+logging.basicConfig(stream=sys.stdout, level=logging.DEBUG)
 
 # https://scp-wiki.wikidot.com/scp-005
 
@@ -29,6 +35,7 @@ def remove_empty_tags(soup):
 
 
 def clean(soup):
+    logger.debug("Cleaning")
 
     body = soup.body
 
