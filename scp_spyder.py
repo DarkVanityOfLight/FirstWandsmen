@@ -81,6 +81,41 @@ def clean(soup):
     return BeautifulSoup(str(main_content), "html.parser")
 
 
+ADDENDUM_PREFIX = "offset/"
+
+
+def fetch_addendum(scp_designation, addendum_nr):
+    logger.debug(f"Fetching {scp_designation} addendum nr {addendum_nr} at {BASE_URL}{BASE_ARTICLE}{scp_designation}/{ADDENDUM_PREFIX}{addendum_nr}")
+    r = requests.get(f"{BASE_URL}{BASE_ARTICLE}{scp_designation}/{ADDENDUM_PREFIX}{addendum_nr}")
+    return BeautifulSoup(r.text, "html.parser")
+
+
+def translate_addendum_number(link):
+    match = re.search(r'(\d+)/?$', link)
+    if match:
+        return match.group(1)
+    else:
+        return None
+
+
+def expand_addendums(soup, scp_designation):
+    logger.debug("Expanding addendums")
+    for link in soup.find_all("a"):
+        if f"{BASE_URL}{BASE_ARTICLE}{scp_designation}/offset" in link.get("href"):
+            # Retarded maybe redo
+            nr = translate_addendum_number(link.get("href"))
+            addendum = fetch_addendum(scp_designation, nr)
+
+            addendum = clean(addendum)
+
+            tag = soup.new_tag("div")
+            tag.append(link.text)
+            tag.append(addendum)
+            link.replaceWith(tag)
+
+    return soup
+
+
 if __name__ == "__main__":
     cleaned = clean(fetch_article("8000"))
 
