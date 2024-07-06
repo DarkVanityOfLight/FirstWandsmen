@@ -69,9 +69,16 @@ def clean(soup):
         if "/classification-committee-memo" in risk_class_memo.get("href"):
             risk_class_memo.decompose()
 
+    # Deal with foldables
+    for block in main_content.find_all("div", {"class": "collapsible-block-folded"}):
+        block.decompose()
+
+    for block in main_content.find_all("div", {"class": "collapsible-block-unfolded-link"}):
+        block.decompose()
+
     main_content = remove_empty_tags(main_content)
 
-    return main_content
+    return BeautifulSoup(str(main_content), "html.parser")
 
 
 if __name__ == "__main__":
