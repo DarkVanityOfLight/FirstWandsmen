@@ -14,8 +14,8 @@ BASE_URL = "https://scp-wiki.wikidot.com/"
 BASE_ARTICLE = "scp-"
 
 
-def fetch_article(number: int | str):
-    r = requests.get(BASE_URL + BASE_ARTICLE + number)
+def fetch_article(designation: int | str):
+    r = requests.get(BASE_URL + BASE_ARTICLE + str(designation))
     return BeautifulSoup(r.text, "html.parser")
 
 
