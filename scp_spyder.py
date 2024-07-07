@@ -162,7 +162,16 @@ def extract_file_name(designation, soup):
 
     # If we couldn't find any classes try alternate modern methods
     if not any:
-        name += [extract_class_text(div) for div in soup.find_all("div", {"class": "class-text"})[:4]].join(" | ")
+        classes = set()
+        for div in soup.find_all("div", {"class": "class-text"}):
+            if (text := div.text) and text.lower() != "none":
+                classes.add(text)
+
+        if len(classes) > 0:
+            name += " | "
+            name += " | ".join(list(classes)[:4])
+
+    # TODO try basic text matching
 
     return name
 
