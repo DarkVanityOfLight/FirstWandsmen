@@ -100,18 +100,29 @@ def translate_addendum_number(link):
 
 def expand_addendums(soup, scp_designation):
     logger.debug("Expanding addendums")
-    for link in soup.find_all("a"):
-        if f"{BASE_URL}{BASE_ARTICLE}{scp_designation}/offset" in link.get("href"):
-            # Retarded maybe redo
-            nr = translate_addendum_number(link.get("href"))
-            addendum = fetch_addendum(scp_designation, nr)
 
-            addendum = clean(addendum)
+    expanded = []
+    changed = True
 
-            tag = soup.new_tag("div")
-            tag.append(link.text)
-            tag.append(addendum)
-            link.replaceWith(tag)
+    while changed:
+        changed = False
+
+        for link in soup.find_all("a"):
+            if f"{BASE_URL}{BASE_ARTICLE}{scp_designation}/offset" in link.get("href"):
+                # Retarded maybe redo
+                nr = translate_addendum_number(link.get("href"))
+                if nr not in expanded:
+                    addendum = fetch_addendum(scp_designation, nr)
+
+                    addendum = clean(addendum)
+
+                    tag = soup.new_tag("div")
+                    tag.append(link.text)
+                    tag.append(addendum)
+                    link.replaceWith(tag)
+
+                    changed = True
+                    expanded.append(nr)
 
     return soup
 
