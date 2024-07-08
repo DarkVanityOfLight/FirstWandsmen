@@ -121,7 +121,13 @@ def clean(soup):
 
     remove_empty_tags(soup)
 
-    return BeautifulSoup(str(main_content), "html.parser")
+    extrude_children(soup)
+
+    # Stomp links
+    for link in soup.find_all("a"):
+        new_tag = soup.new_tag("p")
+        new_tag.string = link.get_text()
+        link.replace_with(new_tag)
 
 
 ADDENDUM_PREFIX = "offset/"
