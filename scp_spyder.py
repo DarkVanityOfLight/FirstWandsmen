@@ -63,46 +63,63 @@ def extrude_children(soup):
 def clean(soup):
     logger.debug("Cleaning")
 
+    # Get the body tag
     body = soup.body
 
+    # Find the main content
     main_content = body.find("div", {"id": "page-content"})
 
-    for data in main_content.find_all(class_="content-separator"):
+    if main_content:
+        # Clear the body tag
+        soup.clear()
+        # Append only the main content back to the body
+        soup.append(main_content)
+
+    for data in soup.find_all(class_="content-separator"):
         data.decompose()
 
-    decomposeIf(main_content.find("div", {"class": "footer-wikiwalk-nav"}))
-    decomposeIf(main_content.find("div", {"class": "licensebox"}))
-    decomposeIf(main_content.find("ul", {"class": "creditRate"}))
-    decomposeIf(main_content.find("div", {"class": "page-rate-widget-box"}))
-    decomposeIf(main_content.find("div", {"class": "code"}))
+    classes_to_find = [
+        {"name": "div", "class": "footer-wikiwalk-nav"},
+        {"name": "div", "class": "licensebox"},
+        {"name": "ul", "class": "creditRate"},
+        {"name": "div", "class": "page-rate-widget-box"},
+        {"name": "div", "class": "code"},
+        {"name": "div", "class": "collection"},
+        {"name": "div", "class": "sign"}
+    ]
 
-    div_elements = main_content.find_all("div")
+    for item in classes_to_find:
+        elements = soup.find_all(item["name"], {"class": item["class"]})
+        for element in elements:
+            decomposeIf(element)
+
+    div_elements = soup.find_all("div")
 
     # Delete the footer
     if div_elements:
         div_elements[-1].decompose()
 
     # Delete styleframes
-    for iframe in main_content.find_all("iframe"):
+    for iframe in soup.find_all("iframe"):
         if "interwiki.scpwiki.com/styleFrame.html" in iframe.get("src", ""):
             iframe.decompose()
 
     # Delete all images and captions
-    for image in main_content.find_all("div", {"class": "scp-image-block"}):
+    for image in soup.find_all("div", {"class": "scp-image-block"}):
         image.decompose()
 
-    for risk_class_memo in main_content.find_all("a"):
-        if "/classification-committee-memo" in risk_class_memo.get("href"):
+    for risk_class_memo in soup.find_all("a"):
+        if risk_class_memo.get("href") and "/classification-committee-memo" in risk_class_memo.get("href"):
             risk_class_memo.decompose()
 
     # Deal with foldables
-    for block in main_content.find_all("div", {"class": "collapsible-block-folded"}):
+    for block in soup.find_all("div", {"class": "collapsible-block-folded"}):
         block.decompose()
 
-    for block in main_content.find_all("div", {"class": "collapsible-block-unfolded-link"}):
+    for block in soup.find_all("div", {"class": "collapsible-block-unfolded-link"}):
         block.decompose()
 
-    main_content = remove_empty_tags(main_content)
+    remove_empty_tags(soup)
 
     return BeautifulSoup(str(main_content), "html.parser")
 
@@ -206,13 +223,14 @@ def extract_file_name(designation, soup):
 
 if __name__ == "__main__":
     SCP_TO_CRAWL = str(sys.argv[1])
-    cleaned = clean(fetch_article(SCP_TO_CRAWL))
+    article = fetch_article(SCP_TO_CRAWL)
+    expand_addendums(article, SCP_TO_CRAWL)
+    clean(article)
 
-    cleaned = expand_addendums(cleaned, SCP_TO_CRAWL)
-    name = extract_file_name(SCP_TO_CRAWL, cleaned)
+    name = extract_file_name(SCP_TO_CRAWL, article)
 
     with open(f"Articles/html/{name}.html", "w+") as f:
-        f.write(cleaned.prettify())
+        f.write(article.prettify())
 
     with open(f"Articles/md/{name}.md", "w+") as f:
-        f.write(html2text(str(cleaned)))
+        f.write(html2text(str(article)))
