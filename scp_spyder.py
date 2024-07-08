@@ -31,6 +31,32 @@ def remove_empty_tags(soup):
             tag.decompose()
         empty_tags = soup.find_all(lambda tag: (tag.name not in ['br', 'hr']) and not tag.text.strip())
 
+
+def extrude_children(soup):
+    """
+    params: The soup to extrude
+    Extrudes divs of the form
+    <div><div><p>foo</p></div></div>
+    to
+    <p>foo</p>
+    """
+    changed = True
+
+    while changed:
+        divs_to_extrude = soup.find_all("div")
+
+        changed = False
+
+        for div in divs_to_extrude:
+
+            children = [child for child in div.contents if child.name and child.name not in ["br", "hr"]]
+
+            if len(children) == 1 and children[0].name == "div":
+                inner_div = children[0]
+
+                div.replace_with(inner_div)
+                changed = True
+
     return soup
 
 
