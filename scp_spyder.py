@@ -175,8 +175,6 @@ def expand_addendums(soup, scp_designation):
                     changed = True
                     expanded.append(nr)
 
-    return soup
-
 
 def extract_file_name(designation, soup):
 
