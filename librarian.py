@@ -12,6 +12,14 @@ PROCESSED = "md"
 def delete_scp(designation):
     pattern = fr".*\D{designation}\D.*"
 
+    if designation == "all":
+
+        for obj in os.listdir(f"{LIBRARY_LOCATION}/{RAW_FILES}"):
+            os.remove(f"{LIBRARY_LOCATION}/{RAW_FILES}/{obj}")
+
+        for obj in os.listdir(f"{LIBRARY_LOCATION}/{PROCESSED}"):
+            os.remove(f"{LIBRARY_LOCATION}/{PROCESSED}/{obj}")
+
     for obj in os.listdir(f"{LIBRARY_LOCATION}/{RAW_FILES}"):
         if re.fullmatch(pattern, obj):
             print(f"Deleting: {LIBRARY_LOCATION}/{RAW_FILES}/{obj}")
@@ -27,7 +35,7 @@ def list_scps():
     for obj in os.listdir(f"{LIBRARY_LOCATION}/{PROCESSED}"):
         name = obj.lower()
         if "scp" in name:
-            print(name.split(".")[0].split("|")[0].strip())
+            print(name.split(".")[0].split("|")[0].strip().strip("[").strip("]"))
 
 
 if __name__ == "__main__":
