@@ -127,11 +127,10 @@ def clean(soup):
 
     extrude_children(soup)
 
-    # Stomp links
+    # Keep link text inline. Replacing links with paragraph tags creates nested
+    # paragraphs, which html2text renders as unintended blank lines.
     for link in soup.find_all("a"):
-        new_tag = soup.new_tag("p")
-        new_tag.string = link.get_text()
-        link.replace_with(new_tag)
+        link.replace_with(soup.new_string(link.get_text()))
 
 
 ADDENDUM_PREFIX = "offset/"
