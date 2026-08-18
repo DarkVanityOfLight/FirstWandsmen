@@ -16,6 +16,47 @@ BASE_ARTICLE = "scp-"
 DEFAULT_OUTPUT_DIR = Path("Articles")
 HTML_DIR = "html"
 MARKDOWN_DIR = "md"
+CLASS_BLOCKS = [
+    {
+        "container_classes": ("contain-class", "containment-class"),
+        "slug_prefixes": ("contain-", "containment-"),
+    },
+    {
+        "container_classes": ("second-class", "secondary-class"),
+        "slug_prefixes": ("secondary-",),
+    },
+    {
+        "container_classes": ("disrupt-class", "disruption-class"),
+        "slug_prefixes": ("disrupt-", "disruption-"),
+    },
+    {
+        "container_classes": ("risk-class",),
+        "slug_prefixes": ("risk-",),
+    },
+]
+CLASS_SLUGS = {
+    "safe": "Safe",
+    "euclid": "Euclid",
+    "keter": "Keter",
+    "thaumiel": "Thaumiel",
+    "apollyon": "Apollyon",
+    "archon": "Archon",
+    "ticonderoga": "Ticonderoga",
+    "neutralized": "Neutralized",
+    "explained": "Explained",
+    "pending": "Pending",
+    "esoteric": "Esoteric",
+    "notice": "Notice",
+    "caution": "Caution",
+    "warning": "Warning",
+    "danger": "Danger",
+    "critical": "Critical",
+    "dark": "Dark",
+    "vlam": "Vlam",
+    "keneq": "Keneq",
+    "ekhi": "Ekhi",
+    "amida": "Amida",
+}
 
 
 def fetch_article(designation: int | str):
@@ -179,51 +220,154 @@ def expand_addendums(soup, scp_designation):
                     expanded.append(nr)
 
 
+def normalize_class_text(text):
+    text = re.sub(r"\s+", " ", text or "").strip()
+    text = text.strip(":;-|/[]()")
+
+    text = re.sub(
+        r"^(object|containment|secondary|disruption|risk)\s+class\s*:?\s*",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    )
+
+    if not text or text.lower() in {"none", "n/a", "na", "unknown"}:
+        return None
+
+    return text
+
+
+def append_unique(items, item):
+    normalized = normalize_class_text(item)
+
+    if not normalized:
+        return
+
+    if normalized.lower() not in {existing.lower() for existing in items}:
+        items.append(normalized)
+
+
+def class_names(tag):
+    names = tag.get("class", [])
+    return names if isinstance(names, list) else names.split()
+
+
+def extract_class_text_from_container(container):
+    if not container:
+        return None
+
+    class_text = container.find(class_="class-text")
+    if class_text:
+        return normalize_class_text(class_text.get_text(" ", strip=True))
+
+    direct_text = " ".join(
+        child.strip()
+        for child in container.find_all(string=True, recursive=False)
+        if child.strip()
+    )
+    return normalize_class_text(direct_text)
+
+
+def extract_acs_classes(soup):
+    classes = []
+
+    for block in CLASS_BLOCKS:
+        container = soup.find(
+            lambda tag: tag.name
+            and any(name in class_names(tag) for name in block["container_classes"])
+        )
+        append_unique(classes, extract_class_text_from_container(container))
+
+    for text in soup.find_all(class_="class-text"):
+        append_unique(classes, text.get_text(" ", strip=True))
+
+    return classes
+
+
+def extract_class_slugs(soup):
+    classes = []
+    container_class_names = {
+        name
+        for block in CLASS_BLOCKS
+        for name in block["container_classes"]
+    }
+
+    for tag in soup.find_all(True):
+        for name in class_names(tag):
+            if name in container_class_names:
+                continue
+
+            for block in CLASS_BLOCKS:
+                for prefix in block["slug_prefixes"]:
+                    if name.startswith(prefix):
+                        slug = name.removeprefix(prefix).strip("-_")
+                        if not slug or slug == "class":
+                            continue
+
+                        append_unique(classes, CLASS_SLUGS.get(slug, slug.replace("-", " ").title()))
+
+    return classes
+
+
+def extract_class_from_label_text(text):
+    match = re.search(
+        r"(?:object|containment|secondary|disruption|risk)\s+class\s*:?\s*(.+)",
+        text,
+        flags=re.IGNORECASE,
+    )
+
+    if not match:
+        return None
+
+    value = match.group(1)
+    value = re.split(
+        r"\b(?:special containment procedures|description|addendum)\b",
+        value,
+        maxsplit=1,
+        flags=re.IGNORECASE,
+    )[0]
+    return normalize_class_text(value)
+
+
+def extract_classic_object_class(soup):
+    for strong in soup.find_all(["strong", "b"]):
+        label = strong.get_text(" ", strip=True)
+        if re.fullmatch(r"object\s+class\s*:?", label, flags=re.IGNORECASE):
+            parent = strong.parent
+
+            if parent:
+                text = parent.get_text(" ", strip=True)
+                return extract_class_from_label_text(text)
+
+    for tag in soup.find_all(["p", "li", "div"]):
+        if class_text := extract_class_from_label_text(tag.get_text(" ", strip=True)):
+            return class_text
+
+    return None
+
+
+def extract_classes(soup):
+    classes = []
+
+    for class_text in extract_acs_classes(soup):
+        append_unique(classes, class_text)
+
+    append_unique(classes, extract_classic_object_class(soup))
+
+    for class_text in extract_class_slugs(soup):
+        append_unique(classes, class_text)
+
+    return classes[:4]
+
+
 def extract_file_name(designation, soup):
 
-    def extract_class_text(div):
-        if div:
-            if text_soup := div.find("div", {"class": "class-text"}):
-                if (text := text_soup.text) and text.lower() != "none":
-                    return text
-
-    # Try to extract by default mehtods
-    containment_class = extract_class_text(soup.find("div", {"class": "contain-class"}))
-    secondary_class = extract_class_text(soup.find("div", {"class": "second-class"}))
-    disruption_class = extract_class_text(soup.find("div", {"class": "disrupt-class"}))
-    risk_class = extract_class_text(soup.find("div", {"class": "risk-class"}))
-
     name = f"[SCP-{designation}]"
-    any = False
+    classes = extract_classes(soup)
 
-    if containment_class:
-        any = True
-        name += f" | {containment_class}"
-
-    if secondary_class:
-        any = True
-        name += f" | {secondary_class}"
-
-    if disruption_class:
-        any = True
-        name += f" | {disruption_class}"
-
-    if risk_class:
-        any = True
-        name += f" | {risk_class}"
-
-    # If we couldn't find any classes try alternate modern methods
-    if not any:
-        classes = set()
-        for div in soup.find_all("div", {"class": "class-text"}):
-            if (text := div.text) and text.lower() != "none":
-                classes.add(text)
-
-        if len(classes) > 0:
-            name += " | "
-            name += " | ".join(list(classes)[:4])
-
-    # TODO try basic text matching
+    if classes:
+        name += " | "
+        name += " | ".join(classes)
 
     return name
 
