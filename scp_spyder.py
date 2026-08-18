@@ -6,6 +6,7 @@ import logging
 import sys
 from argparse import ArgumentParser
 from pathlib import Path
+from urllib.parse import urljoin, urlparse
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +17,7 @@ BASE_ARTICLE = "scp-"
 DEFAULT_OUTPUT_DIR = Path("Articles")
 HTML_DIR = "html"
 MARKDOWN_DIR = "md"
+MEDIA_DIR = "media"
 CLASS_BLOCKS = [
     {
         "container_classes": ("contain-class", "containment-class"),
@@ -70,11 +72,12 @@ def decomposeIf(soup):
 
 
 def remove_empty_tags(soup):
-    empty_tags = soup.find_all(lambda tag: (tag.name not in ['br', 'hr']) and (not tag.text.strip()))
+    keep_empty_tags = ["br", "hr", "img", "iframe", "embed", "source", "audio", "video"]
+    empty_tags = soup.find_all(lambda tag: (tag.name not in keep_empty_tags) and (not tag.text.strip()))
     while empty_tags:
         for tag in empty_tags:
             tag.decompose()
-        empty_tags = soup.find_all(lambda tag: (tag.name not in ['br', 'hr']) and not tag.text.strip())
+        empty_tags = soup.find_all(lambda tag: (tag.name not in keep_empty_tags) and not tag.text.strip())
 
 
 def extrude_children(soup):
@@ -105,7 +108,156 @@ def extrude_children(soup):
     return soup
 
 
-def clean(soup):
+def media_filename_from_url(url, index):
+    path = urlparse(url).path
+    name = Path(path).name
+
+    if not name:
+        name = f"media-{index}"
+
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", name)
+    return f"{index}-{name}"
+
+
+def download_media(url, media_dir, index):
+    media_dir.mkdir(parents=True, exist_ok=True)
+    path = media_dir / media_filename_from_url(url, index)
+
+    logger.debug(f"Downloading media {url} to {path}")
+    response = requests.get(url)
+    response.raise_for_status()
+    path.write_bytes(response.content)
+
+    return path
+
+
+def media_caption(image_block):
+    captions = image_block.find_all(class_=re.compile(r"(caption|credit)", re.IGNORECASE))
+    caption_parts = [
+        caption.get_text(" ", strip=True)
+        for caption in captions
+        if caption.get_text(" ", strip=True)
+    ]
+
+    if caption_parts:
+        return " ".join(caption_parts)
+
+    text = image_block.get_text(" ", strip=True)
+    return text or None
+
+
+def media_src(tag):
+    if tag.get("src"):
+        return tag.get("src")
+
+    source = tag.find("source", src=True)
+    if source:
+        return source.get("src")
+
+    return None
+
+
+def media_label(tag):
+    alt = tag.get("alt")
+    title = tag.get("title")
+
+    if alt:
+        return alt
+
+    if title:
+        return title
+
+    return tag.name.upper()
+
+
+def replace_media_with_figure(soup, image_block, src, caption):
+    figure = soup.new_tag("figure")
+    figure["data-spyder-media"] = "preserved"
+    img = soup.new_tag("img", src=src)
+
+    if caption:
+        img["alt"] = caption
+
+    figure.append(img)
+
+    if caption:
+        figcaption = soup.new_tag("figcaption")
+        figcaption.string = caption
+        figure.append(figcaption)
+
+    image_block.replace_with(figure)
+
+
+def replace_media_with_link(soup, image_block, src, caption):
+    replacement = soup.new_tag("p")
+    label = caption or "Embedded media"
+    replacement.string = f"[Media: {label}] {src}"
+    image_block.replace_with(replacement)
+
+
+def replace_generic_media_with_link(soup, media, src, label):
+    text = f"[Media: {label}] {src}"
+
+    if media.parent and media.parent.name == "p":
+        media.replace_with(soup.new_string(text))
+        return
+
+    replacement = soup.new_tag("p")
+    replacement.string = text
+    media.replace_with(replacement)
+
+
+def clean_media(soup, media_mode, designation, output_dir):
+    media_subdir = f"scp-{designation}"
+
+    for iframe in soup.find_all("iframe"):
+        if "interwiki.scpwiki.com/styleFrame.html" in iframe.get("src", ""):
+            iframe.decompose()
+
+    for index, image_block in enumerate(soup.find_all("div", {"class": "scp-image-block"}), start=1):
+        image = image_block.find("img")
+
+        if media_mode == "remove" or not image or not image.get("src"):
+            image_block.decompose()
+            continue
+
+        src = urljoin(BASE_URL, image.get("src"))
+        caption = media_caption(image_block)
+
+        if media_mode == "download":
+            media_dir = output_dir / MEDIA_DIR / media_subdir
+            media_path = download_media(src, media_dir, index)
+            src = str(Path("..") / MEDIA_DIR / media_subdir / media_path.name)
+            replace_media_with_figure(soup, image_block, src, caption)
+        elif media_mode == "links":
+            replace_media_with_link(soup, image_block, src, caption)
+
+    generic_media = soup.find_all(["img", "iframe", "embed", "video", "audio"])
+    for index, media in enumerate(generic_media, start=1):
+        if media.find_parent("figure", {"data-spyder-media": "preserved"}):
+            continue
+
+        src = media_src(media)
+
+        if media_mode == "remove" or not src:
+            media.decompose()
+            continue
+
+        src = urljoin(BASE_URL, src)
+        label = media_label(media)
+
+        if media_mode == "download":
+            media_dir = output_dir / MEDIA_DIR / media_subdir
+            media_path = download_media(src, media_dir, index)
+            src = str(Path("..") / MEDIA_DIR / media_subdir / media_path.name)
+
+        replace_generic_media_with_link(soup, media, src, label)
+
+    for figure in soup.find_all("figure", {"data-spyder-media": "preserved"}):
+        del figure["data-spyder-media"]
+
+
+def clean(soup, media_mode="remove", designation=None, output_dir=DEFAULT_OUTPUT_DIR):
     logger.debug("Cleaning")
 
     # Get the body tag
@@ -144,14 +296,7 @@ def clean(soup):
     if div_elements:
         div_elements[-1].decompose()
 
-    # Delete styleframes
-    for iframe in soup.find_all("iframe"):
-        if "interwiki.scpwiki.com/styleFrame.html" in iframe.get("src", ""):
-            iframe.decompose()
-
-    # Delete all images and captions
-    for image in soup.find_all("div", {"class": "scp-image-block"}):
-        image.decompose()
+    clean_media(soup, media_mode, designation, output_dir)
 
     for risk_class_memo in soup.find_all("a"):
         if risk_class_memo.get("href") and "/classification-committee-memo" in risk_class_memo.get("href"):
@@ -372,15 +517,15 @@ def extract_file_name(designation, soup):
     return name
 
 
-def fetch_and_clean_article(designation: int | str):
+def fetch_and_clean_article(designation: int | str, media_mode="remove", output_dir=DEFAULT_OUTPUT_DIR):
     article = fetch_article(designation)
     expand_addendums(article, designation)
-    clean(article)
+    clean(article, media_mode, designation, output_dir)
     return article
 
 
-def write_article(designation: int | str, output_dir: Path, formats: list[str]):
-    article = fetch_and_clean_article(designation)
+def write_article(designation: int | str, output_dir: Path, formats: list[str], media_mode="remove"):
+    article = fetch_and_clean_article(designation, media_mode, output_dir)
     name = extract_file_name(designation, article)
     written = []
 
@@ -426,6 +571,12 @@ def parse_args(argv=None):
         help="Output format to write. Defaults to both.",
     )
     parser.add_argument(
+        "--media",
+        choices=("remove", "links", "download"),
+        default="remove",
+        help="How to handle embedded media. Defaults to remove.",
+    )
+    parser.add_argument(
         "-q",
         "--quiet",
         action="store_true",
@@ -456,7 +607,7 @@ def main(argv=None):
     formats = ["html", "md"] if args.format == "both" else [args.format]
 
     for designation in args.designations:
-        written = write_article(designation, args.output_dir, formats)
+        written = write_article(designation, args.output_dir, formats, args.media)
         for path in written:
             print(path)
 
