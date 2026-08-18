@@ -4,14 +4,18 @@ from html2text import html2text
 import re
 import logging
 import sys
+from argparse import ArgumentParser
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
-logging.basicConfig(stream=sys.stdout, level=logging.DEBUG)
 
 # https://scp-wiki.wikidot.com/scp-005
 
 BASE_URL = "https://scp-wiki.wikidot.com/"
 BASE_ARTICLE = "scp-"
+DEFAULT_OUTPUT_DIR = Path("Articles")
+HTML_DIR = "html"
+MARKDOWN_DIR = "md"
 
 
 def fetch_article(designation: int | str):
@@ -225,16 +229,96 @@ def extract_file_name(designation, soup):
     return name
 
 
-if __name__ == "__main__":
-    SCP_TO_CRAWL = str(sys.argv[1])
-    article = fetch_article(SCP_TO_CRAWL)
-    expand_addendums(article, SCP_TO_CRAWL)
+def fetch_and_clean_article(designation: int | str):
+    article = fetch_article(designation)
+    expand_addendums(article, designation)
     clean(article)
+    return article
 
-    name = extract_file_name(SCP_TO_CRAWL, article)
 
-    with open(f"Articles/html/{name}.html", "w+") as f:
-        f.write(article.prettify())
+def write_article(designation: int | str, output_dir: Path, formats: list[str]):
+    article = fetch_and_clean_article(designation)
+    name = extract_file_name(designation, article)
+    written = []
 
-    with open(f"Articles/md/{name}.md", "w+") as f:
-        f.write(html2text(str(article)))
+    if "html" in formats:
+        html_dir = output_dir / HTML_DIR
+        html_dir.mkdir(parents=True, exist_ok=True)
+        html_path = html_dir / f"{name}.html"
+        html_path.write_text(article.prettify(), encoding="utf-8")
+        written.append(html_path)
+
+    if "md" in formats:
+        markdown_dir = output_dir / MARKDOWN_DIR
+        markdown_dir.mkdir(parents=True, exist_ok=True)
+        markdown_path = markdown_dir / f"{name}.md"
+        markdown_path.write_text(html2text(str(article)), encoding="utf-8")
+        written.append(markdown_path)
+
+    return written
+
+
+def parse_args(argv=None):
+    parser = ArgumentParser(
+        prog="scp-spyder",
+        description="Fetch SCP wiki articles and save cleaned HTML and Markdown copies.",
+    )
+    parser.add_argument(
+        "designations",
+        nargs="+",
+        help="SCP designations to fetch, such as 005 or 173.",
+    )
+    parser.add_argument(
+        "-o",
+        "--output-dir",
+        type=Path,
+        default=DEFAULT_OUTPUT_DIR,
+        help=f"Directory for saved articles. Defaults to {DEFAULT_OUTPUT_DIR}.",
+    )
+    parser.add_argument(
+        "-f",
+        "--format",
+        choices=("html", "md", "both"),
+        default="both",
+        help="Output format to write. Defaults to both.",
+    )
+    parser.add_argument(
+        "-q",
+        "--quiet",
+        action="store_true",
+        help="Only print errors.",
+    )
+    parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="Print debug logs.",
+    )
+    return parser.parse_args(argv)
+
+
+def configure_logging(args):
+    level = logging.ERROR if args.quiet else logging.INFO
+
+    if args.verbose:
+        level = logging.DEBUG
+
+    logging.basicConfig(stream=sys.stdout, level=level)
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    configure_logging(args)
+
+    formats = ["html", "md"] if args.format == "both" else [args.format]
+
+    for designation in args.designations:
+        written = write_article(designation, args.output_dir, formats)
+        for path in written:
+            print(path)
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
